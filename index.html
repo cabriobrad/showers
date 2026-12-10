@@ -27,6 +27,11 @@ main{width:100%;max-width:440px;text-align:center}
 #program{margin-top:28px;color:#a9bdb0;font-size:12px;line-height:1.5}
 #program strong{color:#d7e5db;font-weight:600}
 .closed #symbol,.closed #slot{color:var(--red)}
+#after{margin-top:16px;padding:14px 16px;border:1px solid #2b4538;border-radius:18px;background:rgba(20,39,31,.6)}
+#after:empty{display:none}
+#after .lbl{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em}
+#after .t{margin-top:4px;color:#e7f0ea;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+#after .p{margin-top:2px;color:#a9bdb0;font-size:13px}
 .foot{margin-top:12px;color:#82998c;font-size:11px}
 </style>
 </head>
@@ -42,6 +47,7 @@ main{width:100%;max-width:440px;text-align:center}
     <div id="sub"></div>
   </section>
   <div id="program"></div>
+  <div id="after"></div>
   <div class="foot">Uses your iPhone's local day and time.</div>
 </main>
 <script>
@@ -108,36 +114,53 @@ function dayText(offset, baseDay){
 function getSlots(day){
   return (schedule[day]||[]).map(([start,end,program])=>({start:toMinutes(start),end:toMinutes(end),program}));
 }
+// End of a run of back-to-back slots starting at index i
+function runEnd(slots,i){
+  let end=slots[i].end;
+  while(slots[i+1] && slots[i+1].start<=end){end=Math.max(end,slots[i+1].end);i++;}
+  return end;
+}
+// First slot starting after `fromMinute` on `day`, searching up to a week ahead
+function findNext(day,fromMinute){
+  for(let d=0;d<8;d++){
+    const slots=getSlots((day+d)%7);
+    const i=slots.findIndex(s=>d>0 || s.start>fromMinute);
+    if(i>=0)return {slot:slots[i],end:runEnd(slots,i),offset:d};
+  }
+  return null;
+}
+function esc(t){return String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function render(){
   const now=new Date();
   const day=now.getDay(), minute=now.getHours()*60+now.getMinutes();
   $("clock").textContent=now.toLocaleDateString([], {weekday:"long"})+" · "+now.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
   const todays=getSlots(day);
-  const active=todays.find(s=>minute>=s.start && minute<s.end);
+  const ai=todays.findIndex(s=>minute>=s.start && minute<s.end);
   const panel=$("panel");
-  if(active){
+  if(ai>=0){
+    const active=todays[ai], end=runEnd(todays,ai);
     panel.classList.remove("closed");
     $("symbol").textContent="✓";
     $("status").textContent="YOU CAN SHOWER";
     $("detail").textContent="AVAILABLE UNTIL";
-    $("slot").textContent=fmt(active.end);
-    $("sub").textContent="You can stay until this time.";
-    $("program").innerHTML="<strong>("+active.program+")</strong>";
+    $("slot").textContent=fmt(end);
+    const left=end-minute;
+    $("sub").textContent=left<60 ? left+" min left. You can stay until this time." : "You can stay until this time.";
+    $("program").innerHTML="<strong>("+esc(active.program)+")</strong>";
+    const n=findNext(day,end);
+    $("after").innerHTML=n ? '<div class="lbl">NEXT TIME AFTER THIS</div><div class="t">'+dayText(n.offset,day)+" · "+fmt(n.slot.start)+" – "+fmt(n.end)+'</div><div class="p">'+esc(n.slot.program)+"</div>" : "";
     return;
   }
   panel.classList.add("closed");
   $("symbol").textContent="—";
   $("status").textContent="NOT AVAILABLE NOW";
-  let next=null, offset=0;
-  for(let d=0;d<8;d++){
-    const candidate=getSlots((day+d)%7).find(s=>d>0 || s.start>minute);
-    if(candidate){next=candidate;offset=d;break;}
-  }
-  if(next){
+  $("after").innerHTML="";
+  const n=findNext(day,minute);
+  if(n){
     $("detail").textContent="NEXT AVAILABLE TIME SLOT";
-    $("slot").textContent=fmt(next.start)+" – "+fmt(next.end);
-    $("sub").textContent=dayText(offset,day);
-    $("program").innerHTML="<strong>(Next programme: "+next.program+")</strong>";
+    $("slot").textContent=fmt(n.slot.start)+" – "+fmt(n.end);
+    $("sub").textContent=dayText(n.offset,day);
+    $("program").innerHTML="<strong>(Next programme: "+esc(n.slot.program)+")</strong>";
   }else{
     $("detail").textContent="NO UPCOMING TIME FOUND";
     $("slot").textContent="";
