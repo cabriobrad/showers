@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10251d">
+<title>Shower Availability</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Showers">
+<style>
+:root{color-scheme:dark;--bg:#0b1712;--panel:#14271f;--muted:#b8c9bf;--green:#45e184;--red:#ffb3a9}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at top,#1a382a 0%,var(--bg) 65%);color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:100%;max-width:440px;text-align:center}
+.eyebrow{color:var(--muted);font-size:13px;font-weight:700;letter-spacing:.16em}
+#clock{margin-top:12px;color:#e7f0ea;font-size:clamp(20px,6vw,27px);font-weight:600;font-variant-numeric:tabular-nums}
+.panel{margin-top:28px;padding:30px 18px 32px;border:1px solid #345344;border-radius:28px;background:rgba(20,39,31,.94);box-shadow:0 18px 55px #0006}
+#symbol{font-size:clamp(82px,24vw,112px);line-height:1.08;font-weight:800;color:var(--green)}
+#status{margin-top:12px;font-size:clamp(22px,6.7vw,30px);line-height:1.15;font-weight:850}
+#detail{margin-top:23px;color:var(--muted);font-size:14px;font-weight:700;letter-spacing:.08em}
+#slot{margin-top:8px;color:var(--green);font-size:clamp(28px,8vw,38px);line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums}
+#sub{margin-top:12px;color:#e0eae3;font-size:16px}
+#program{margin-top:28px;color:#a9bdb0;font-size:12px;line-height:1.5}
+#program strong{color:#d7e5db;font-weight:600}
+.closed #symbol,.closed #slot{color:var(--red)}
+.foot{margin-top:12px;color:#82998c;font-size:11px}
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">SHOWER AVAILABILITY</div>
+  <div id="clock">Starting…</div>
+  <section class="panel" id="panel" aria-live="polite">
+    <div id="symbol">…</div>
+    <div id="status">PLEASE WAIT</div>
+    <div id="detail"></div>
+    <div id="slot"></div>
+    <div id="sub"></div>
+  </section>
+  <div id="program"></div>
+  <div class="foot">Uses your iPhone's local day and time.</div>
+</main>
+<script>
+/* Based on the supplied Fall 2026 pool timetable.
+   Day numbers: Sunday=0 through Saturday=6. Times use the phone's local time. */
+const schedule = {
+  1: [
+    ["06:05","08:00","Lane & Fitness (+ Therapy Pool)"],
+    ["10:00","11:00","Family (small pool)"],
+    ["11:00","12:00","Lane & Fitness (+ Therapy Pool)"],
+    ["12:00","13:00","Lane & Fitness / Family (small pool)"],
+    ["20:30","22:00","Lane & Fitness (+ Therapy Pool)"]
+  ],
+  2: [
+    ["10:00","11:00","Family (small pool)"],
+    ["11:00","13:00","Lane & Fitness"],
+    ["13:00","14:00","Gentle Lane (+ Therapy Pool)"],
+    ["21:00","22:00","Lane & Fitness (+ Therapy Pool)"]
+  ],
+  3: [
+    ["06:05","08:00","Lane & Fitness (+ Therapy Pool)"],
+    ["10:00","11:00","Family (small pool)"],
+    ["11:00","12:00","Lane & Fitness (+ Therapy Pool)"],
+    ["12:00","13:00","Lane & Fitness / Family (small pool)"],
+    ["20:30","22:00","Lane & Fitness (+ Therapy Pool)"]
+  ],
+  4: [
+    ["10:00","11:00","Family (small pool)"],
+    ["11:00","13:00","Lane & Fitness"],
+    ["13:00","14:00","Gentle Lane (+ Therapy Pool)"],
+    ["21:00","22:00","Lane & Fitness (+ Therapy Pool)"]
+  ],
+  5: [
+    ["06:05","08:00","Lane & Fitness (+ Therapy Pool)"],
+    ["10:00","11:00","Family (small pool)"],
+    ["11:00","12:00","Lane & Fitness (+ Therapy Pool)"],
+    ["12:00","13:00","Lane & Fitness / Family (small pool)"],
+    ["20:05","21:00","Leisure Swim"]
+  ],
+  6: [
+    ["07:35","09:30","Lane & Fitness (+ Therapy Pool)"],
+    ["09:30","10:30","Family (small pool)"],
+    ["13:45","15:15","Leisure Swim"]
+  ],
+  0: [
+    ["07:35","09:30","Lane & Fitness (+ Therapy Pool)"],
+    ["09:30","10:30","Family (small pool)"],
+    ["13:45","15:15","Leisure Swim"],
+    ["15:20","16:20","Lane & Fitness (+ Therapy Pool)"],
+    ["19:05","20:00","Lane & Fitness (+ Therapy Pool)"]
+  ]
+};
+const $ = id => document.getElementById(id);
+function toMinutes(t){const [h,m]=t.split(":").map(Number);return h*60+m;}
+function fmt(total){
+  const h=Math.floor(total/60),m=total%60;
+  return `${h%12||12}:${String(m).padStart(2,"0")} ${h>=12?"PM":"AM"}`;
+}
+function dayText(offset, baseDay){
+  if(offset===0)return "Today";
+  if(offset===1)return "Tomorrow";
+  return ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][(baseDay+offset)%7];
+}
+function getSlots(day){
+  return (schedule[day]||[]).map(([start,end,program])=>({start:toMinutes(start),end:toMinutes(end),program}));
+}
+function render(){
+  const now=new Date();
+  const day=now.getDay(), minute=now.getHours()*60+now.getMinutes();
+  $("clock").textContent=now.toLocaleDateString([], {weekday:"long"})+" · "+now.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  const todays=getSlots(day);
+  const active=todays.find(s=>minute>=s.start && minute<s.end);
+  const panel=$("panel");
+  if(active){
+    panel.classList.remove("closed");
+    $("symbol").textContent="✓";
+    $("status").textContent="YOU CAN SHOWER";
+    $("detail").textContent="AVAILABLE UNTIL";
+    $("slot").textContent=fmt(active.end);
+    $("sub").textContent="You can stay until this time.";
+    $("program").innerHTML="<strong>("+active.program+")</strong>";
+    return;
+  }
+  panel.classList.add("closed");
+  $("symbol").textContent="—";
+  $("status").textContent="NOT AVAILABLE NOW";
+  let next=null, offset=0;
+  for(let d=0;d<8;d++){
+    const candidate=getSlots((day+d)%7).find(s=>d>0 || s.start>minute);
+    if(candidate){next=candidate;offset=d;break;}
+  }
+  if(next){
+    $("detail").textContent="NEXT AVAILABLE TIME SLOT";
+    $("slot").textContent=fmt(next.start)+" – "+fmt(next.end);
+    $("sub").textContent=dayText(offset,day);
+    $("program").innerHTML="<strong>(Next programme: "+next.program+")</strong>";
+  }else{
+    $("detail").textContent="NO UPCOMING TIME FOUND";
+    $("slot").textContent="";
+    $("sub").textContent="Please check the timetable.";
+    $("program").textContent="";
+  }
+}
+try {
+  render();
+  window.setInterval(render,10000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)render();});
+} catch(e) {
+  $("status").textContent="COULD NOT READ SCHEDULE";
+  $("sub").textContent="Please reopen this page in Safari.";
+}
+</script>
+</body>
+</html>
